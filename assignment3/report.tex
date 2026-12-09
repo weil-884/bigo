@@ -1,0 +1,72 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\title{Assignment 3: Hi-C Data Analysis and 1D Integration \\ \large GM12878 Lymphoblastoid Cell Line (chr19)}
+\author{Bioinformatics and Computational Genomics}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Abstract}
+This report details the computational analysis of 3D genome architecture in the GM12878 cell line, focusing on chromosome 19. Using high-resolution in-situ Hi-C data (Rao et al., 2014) at 25 kb resolution, we constructed a contact heatmap, calculated insulation scores to define Topologically Associating Domains (TADs), and validated these boundaries. Furthermore, we integrated 1D genomic features by scanning for CTCF motif occurrences using a position-weight matrix (PWM) and mapping ENCODE CTCF ChIP-seq and ATAC-seq peaks. Our results demonstrate a strong spatial correlation between TAD boundaries, CTCF binding sites, and open chromatin regions.
+
+\section{Hi-C Contact Map Visualisation}
+The initial step involved processing the KR-normalised intra-chromosomal contact matrix for chromosome 19. A 2D heatmap was generated to visualise interaction frequencies across the chromosome. A zoomed-in region (35 Mb to 45 Mb) highlights the distinct checkerboard pattern corresponding to A/B compartments and the dense triangles along the diagonal representing Topologically Associating Domains (TADs).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/task1_heatmap.png}
+    \caption{Hi-C contact heatmap (25 kb resolution) for the targeted region of chr19. The dark diagonal blocks indicate highly interacting genomic domains.}
+    \label{fig:hic}
+\end{figure}
+
+\section{TAD Detection via Insulation Score}
+To computationally identify TAD boundaries, we calculated the insulation score across the chromosome using a sliding square window (500 kb). Local minima in the insulation score profile correspond to regions of low crossing contacts, indicative of TAD boundaries. The detected boundaries aligned closely with the reference domains published by Rao et al. (Arrowhead domains), confirming the accuracy of the detection algorithm.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/task2_tads.png}
+    \caption{Overlay of detected TAD boundaries (blue lines) and insulation score (black curve) on the Hi-C map. The red dashed line denotes the threshold for boundary calling.}
+    \label{fig:insulation}
+\end{figure}
+
+\section{CTCF Motif Enrichment at TAD Boundaries}
+According to the loop extrusion model, TAD boundaries are frequently demarcated by CTCF binding sites. We scanned the hg19 reference genome (chr19) using the JASPAR CTCF position-weight matrix (MA0139.1). By comparing the frequency of CTCF motifs within a $\pm$50 kb window around our computationally defined TAD boundaries against random genomic windows, we quantified the structural role of CTCF.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/task3_enrichment.png}
+    \caption{CTCF motif occurrences at TAD boundaries compared to random genomic regions. A significant fold enrichment is observed (Mann-Whitney U test).}
+    \label{fig:motif}
+\end{figure}
+
+The analysis confirmed a significant enrichment (approximately 1.7-fold) of CTCF motif occurrences precisely at the detected TAD boundaries.
+
+\section{Integration of 1D Functional Genomic Data}
+To validate the motif predictions with in vivo biochemical activity, we integrated experimental 1D data tracks from ENCODE:
+\begin{itemize}
+    \item \textbf{CTCF ChIP-seq}: Identifying actual CTCF protein binding sites.
+    \item \textbf{ATAC-seq}: Identifying regions of accessible, open chromatin.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/task4_multitrack.png}
+    \caption{Multi-track integration showing the Hi-C heatmap aligned with the insulation score, CTCF ChIP-seq peaks, and ATAC-seq accessibility peaks.}
+    \label{fig:multitrack}
+\end{figure}
+
+The multi-track visualisation (Figure \ref{fig:multitrack}) provides compelling evidence that the local minima in the insulation score (TAD boundaries) highly co-localise with dense clusters of CTCF binding and open chromatin marks.
+
+\section{Conclusions}
+Our integrated analysis of the GM12878 chromosome 19 architecture successfully reconstructed the 3D topology from raw Hi-C data. The identification of TADs via insulation scores proved robust. Crucially, the subsequent 1D integration tasks demonstrated that these boundaries are significantly enriched for CTCF sequence motifs, actual CTCF protein binding (ChIP-seq), and active chromatin (ATAC-seq). These findings strongly support the current models of genome organisation where CTCF-anchored loops insulate local gene regulatory domains.
+
+\end{document}

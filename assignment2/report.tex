@@ -1,0 +1,335 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+\title{Assignment 2 --- Predicting CYP3A4 Inhibition\\from Molecular Structure}
+\author{\href{https://github.com/weil-884}{github.com/weil-884}}
+\date{Introduction to Bioinformatics and Computational Genomics, 2026}
+
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Cytochrome P450 3A4 metabolises roughly half of all clinically used drugs, so
+inhibiting it is a common cause of dangerous drug--drug interactions. We build a
+binary classifier for CYP3A4 inhibition from molecular structure alone on the
+CYP3A4\_Veith benchmark (12{,}328 molecules). The central finding is
+methodological: the random train/test split shipped with the dataset is
+chemically leaky --- 77.7\% of test molecules have a close structural analogue in
+training --- and a Bemis--Murcko scaffold split lowers the measured ROC-AUC by
+about 6 points, from 0.877 to 0.816. The scaffold number is the honest estimate
+of performance on new chemistry.
+\end{abstract}
+
+\section{Dataset}
+
+\paragraph{Source.} CYP3A4\_Veith, obtained through the Therapeutics Data Commons
+Python library (\texttt{PyTDC}). Version 0.3.6 was pinned deliberately: later
+versions depend on \texttt{tiledbsoma}, which needs a C++ toolchain and does not
+build on Windows without extra setup.
+
+\paragraph{Contents.} 12{,}328 molecules as SMILES strings, each labelled as a
+CYP3A4 inhibitor ($Y=1$) or not ($Y=0$).
+
+\begin{table}[H]
+\centering
+\caption{Dataset composition. Splits are the ones TDC provides by default.}
+\begin{tabular}{lrr}
+\toprule
+ & Molecules & Share \\
+\midrule
+Train       &  8{,}629 & 70.0\% \\
+Validation  &  1{,}233 & 10.0\% \\
+Test        &  2{,}466 & 20.0\% \\
+\midrule
+Non-inhibitors ($Y=0$) & 7{,}218 & 58.5\% \\
+Inhibitors ($Y=1$)     & 5{,}110 & 41.5\% \\
+\midrule
+\textbf{Total} & \textbf{12{,}328} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The roughly 3:2 class imbalance is mild enough not to warrant resampling, but it
+does make plain accuracy a poor summary, so we report sensitivity and specificity
+separately throughout.
+
+\paragraph{Descriptors.} Four physicochemical descriptors were computed per
+molecule with RDKit.
+
+\begin{table}[H]
+\centering
+\caption{Descriptor means by class.}
+\begin{tabular}{lrr}
+\toprule
+Descriptor & Non-inhibitors & Inhibitors \\
+\midrule
+Molecular weight (Da)    & 329.85 & 390.13 \\
+ALogP (lipophilicity)    &   2.28 &   3.71 \\
+Heavy atom count         & $\sim$22 & $\sim$28 \\
+Ring count               &   2.77 &   3.60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Even these four numbers separate the classes in the expected direction:
+inhibitors are larger and more lipophilic, consistent with the large hydrophobic
+binding pocket of CYP3A4.
+
+\section{Data quality}
+
+\paragraph{SMILES validity.} All 12{,}328 strings parsed successfully with
+\texttt{Chem.MolFromSmiles}; no molecule-level filtering was needed.
+
+\paragraph{Duplicates.} Comparing canonical SMILES found \textbf{0} duplicate
+structures and therefore \textbf{0} label conflicts. TDC had already deduplicated
+the data before release.
+
+\paragraph{Stereochemistry.} Using RDKit's \texttt{FindPotentialStereo}:
+
+\begin{itemize}
+  \item \textbf{1{,}752 molecules (14.2\%)} have at least one unspecified stereocentre;
+  \item \textbf{392 molecules (3.2\%)} have undefined E/Z double-bond geometry.
+\end{itemize}
+
+These were retained. The ambiguity is spread across both classes, so it is
+unlikely to bias the model systematically, whereas discarding roughly 17\% of the
+data would cost real training signal. The consequence must be declared, though:
+Morgan fingerprints of two stereoisomers are identical, so the model cannot
+distinguish them and will give both the same prediction even where
+stereochemistry governs binding.
+
+\paragraph{Technical note.} Molecules with \texttt{STEREOANY} double bonds raise a
+\texttt{RuntimeError} inside RDKit 2026.03.1 during Bemis--Murcko scaffold
+perception. The scaffold function clears the offending stereo flags and retries,
+falling back to treating the whole molecule as its own scaffold.
+
+\section{Chemical space and the quality of the split}
+
+\subsection{Fingerprints and UMAP}
+
+Molecules were encoded as \textbf{Morgan fingerprints} (radius 2, 2048 bits,
+equivalent to ECFP4) using the current \texttt{rdFingerprintGenerator} API. Each
+bit records the presence of one local atomic environment, giving a fixed-length
+binary vector that UMAP and the tree models can both consume. The 2048-dimensional
+space was projected to two dimensions with UMAP, which preserves local
+neighbourhood structure, so structurally similar molecules land near each other.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/umap_plots.png}
+  \caption{Chemical space of the dataset. Left: coloured by activity label.
+  Right: coloured by the provided random split.}
+\end{figure}
+
+Inhibitors and non-inhibitors are \emph{heavily intermixed}: no region of the map
+belongs to one class alone. The problem is therefore not separable by gross
+structural similarity, and the classifier has to pick up subtler patterns than
+``which chemical family is this''.
+
+\subsection{Is the provided split chemically meaningful?}
+
+For each test molecule we computed the maximum Tanimoto similarity to any
+training molecule. A value above about 0.4 is conventionally read as high
+structural similarity.
+
+\begin{table}[H]
+\centering
+\caption{Nearest-training-neighbour similarity for test molecules.}
+\begin{tabular}{lrr}
+\toprule
+ & Random split & Scaffold split \\
+\midrule
+Mean max Tanimoto   & 0.565 & \textbf{0.482} \\
+Median              & 0.530 & 0.453 \\
+Fraction $> 0.4$    & 77.7\% & \textbf{67.3\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under the provided random split, \textbf{77.7\%} of test molecules have a close
+analogue in training. The model is largely being asked to recognise molecules it
+has already seen in slightly altered form, which inflates every metric computed
+on that split.
+
+\subsection{A scaffold split}
+
+We implemented a \textbf{Bemis--Murcko scaffold split}: reduce each molecule to
+its ring skeleton with side chains removed, group molecules by scaffold, and
+assign whole groups to train, validation or test, largest groups first. No test
+molecule then shares a skeleton with a training molecule.
+
+This yields \textbf{7{,}428 unique scaffolds} across 12{,}328 molecules, with
+around 60\% of molecules carrying a scaffold all of their own, and partitions of
+9{,}863 / 1{,}233 / 1{,}232.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/umap_splits_comparison.png}
+  \caption{The same UMAP coordinates under the random split (left) and the
+  scaffold split (right).}
+\end{figure}
+
+The overlap drops by roughly 15\% --- a real improvement, but a moderate one. The
+reason is the dataset's own scaffold diversity: when most molecules are the only
+example of their skeleton, grouping by scaffold cannot separate them, and they
+are distributed much as a random split would distribute them. On a dataset built
+from dense analogue series the effect would be far larger.
+
+\section{Diversity and structure--activity relationships}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/diversity_distributions.png}
+  \caption{Descriptor distributions by class.}
+\end{figure}
+
+All four descriptors shift to higher values for inhibitors, with substantial
+overlap --- the same picture the UMAP gives. The shift is chemically sensible: the
+CYP3A4 pocket is large and flexible, and prefers bigger, more lipophilic ligands;
+small polar molecules tend not to bind.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\textwidth]{figures/sar_heatmap.png}
+  \caption{Pearson correlations among descriptors and the activity label.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{ALogP} is the strongest single predictor ($r = 0.36$), confirming
+        that lipophilicity drives binding.
+  \item Molecular weight, heavy atom count and ring count correlate only weakly
+        with activity ($r \approx 0.27$--$0.30$).
+  \item Molecular weight and heavy atom count are nearly redundant with each
+        other ($r = 0.96$); both simply measure size.
+  \item No descriptor exceeds $r = 0.36$ on its own, so prediction requires
+        non-linear combinations of features --- which is exactly the regime where
+        tree ensembles do well.
+\end{itemize}
+
+\section{Models and results}
+
+\paragraph{Features.} Morgan fingerprints only, the same representation used for
+the UMAP. Physicochemical descriptors were left out: the correlation analysis
+suggests they add little beyond what the fingerprint bits already encode.
+
+\paragraph{Models.} A \textbf{Random Forest} (200 trees) and \textbf{XGBoost}
+(200 trees, depth 6, learning rate 0.1), each trained on both splits, giving four
+combinations. Fitting all four takes about 13 seconds across 8 cores. The
+validation partition was not used, since no hyperparameter tuning was performed.
+
+\begin{table}[H]
+\centering
+\caption{Test-set performance. Sensitivity is recall on inhibitors, specificity
+recall on non-inhibitors.}
+\begin{tabular}{llrrrrr}
+\toprule
+Model & Split & ROC-AUC & PR-AUC & Accuracy & Sensitivity & Specificity \\
+\midrule
+RF  & Random   & \textbf{0.877} & 0.839 & 0.792 & 0.636 & 0.901 \\
+XGB & Random   & 0.872 & 0.835 & 0.789 & 0.689 & 0.859 \\
+RF  & Scaffold & 0.816 & 0.772 & 0.713 & 0.487 & 0.893 \\
+XGB & Scaffold & 0.813 & 0.777 & 0.731 & \textbf{0.610} & 0.828 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{figures/roc_curves.png}
+  \caption{ROC curves for all four model/split combinations.}
+\end{figure}
+
+\subsection{Interpretation}
+
+\paragraph{The random split is inflated.} Exactly as the Tanimoto analysis
+predicted, every metric is higher on the random split. ROC-AUC falls by 6--7
+points under the scaffold split. That gap is the credit the models were getting
+for recognising near-duplicates rather than for generalising.
+
+\paragraph{The scaffold split is the honest estimate.} ROC-AUC of 0.813--0.816
+is what to expect on genuinely new chemical series --- still far above the 0.5
+baseline, so the models do learn real structure--activity signal.
+
+\paragraph{XGBoost generalises better.} The clearest difference between the two
+models is sensitivity under the scaffold split: Random Forest falls from 0.636 to
+0.487, missing more than half of all inhibitors, while XGBoost falls only from
+0.689 to 0.610. The Random Forest appears to memorise scaffold-specific patterns
+that do not transfer; XGBoost's stronger regularisation holds up better.
+
+\paragraph{Specificity is uniformly high.} All four combinations identify
+non-inhibitors at 83--90\%. These models are better at ruling inhibition out than
+at confirming it, which suits a screening filter where false positives are
+expensive.
+
+\paragraph{Recommendation.} XGBoost evaluated on the scaffold split
+(ROC-AUC 0.813) is both the most honest and the most useful of the four.
+
+\section{Limitations}
+
+\begin{description}
+  \item[Stereochemistry.] 14.2\% of molecules have unspecified stereocentres and
+    3.2\% undefined E/Z geometry. Enantiomers produce identical fingerprints and
+    therefore identical predictions, regardless of any real difference in activity.
+  \item[Unused validation set.] With no hyperparameter tuning the validation
+    partition went unused (it was folded into training under the scaffold split).
+    This avoids test-set leakage, but the models are almost certainly not
+    optimally configured.
+  \item[Feature choice.] Only Morgan fingerprints were used. Adding
+    physicochemical or richer computed descriptors (e.g.\ \texttt{mordred}) might
+    improve things at the margin.
+  \item[Scaffold split ceiling.] With 60\% singleton scaffolds, a scaffold split
+    cannot fully separate the chemistry. True prospective performance on new
+    scaffolds may sit below the 0.813 measured here.
+  \item[Interpretability.] Neither model explains its predictions. SHAP values
+    over fingerprint bits would give post-hoc attributions, but that was out of
+    scope.
+\end{description}
+
+\section{Conclusions}
+
+\begin{enumerate}
+  \item The dataset is clean --- no invalid SMILES, no duplicates, no label
+    conflicts --- though 17\% of molecules carry ambiguous stereochemistry.
+  \item \textbf{The default random split is chemically misleading.} 77.7\% of
+    test molecules have a close training analogue; a scaffold split cuts this to
+    67.3\% and gives a more realistic evaluation.
+  \item CYP3A4 inhibitors are larger and more lipophilic, with ALogP the single
+    most informative descriptor ($r = 0.36$).
+  \item Both models reach ROC-AUC 0.81--0.88 depending on the split; the honest
+    figure is about 0.813.
+  \item \textbf{XGBoost is the recommended model}, mainly because it keeps far
+    more of its sensitivity when moving to unseen scaffolds.
+\end{enumerate}
+
+\section*{Tools used}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Tool & Purpose \\
+\midrule
+PyTDC 0.3.6 & Dataset download and the standard split \\
+RDKit       & SMILES validation, descriptors, fingerprints, scaffolds \\
+umap-learn  & Chemical space projection \\
+scikit-learn & Random Forest and evaluation metrics \\
+XGBoost 3.2.0 & Gradient-boosted trees \\
+pandas, NumPy & Data handling \\
+matplotlib, seaborn & Figures \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

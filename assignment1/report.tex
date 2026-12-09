@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+\title{Assignment 1 --- From GEO Data to Protein Function\\and Sequence Relationships}
+\author{\href{https://github.com/KacperPiotrowski3}{github.com/KacperPiotrowski3}
+        \and
+        \href{https://github.com/weil-884}{github.com/weil-884}}
+\date{Introduction to Bioinformatics and Computational Genomics, 2026}
+
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We trace a single breast-cancer-associated gene from a public expression experiment
+through to its protein family. Starting from GEO series GSE109169 (25 matched
+tumour/normal breast tissue pairs) we identify differentially expressed genes,
+retrieve the transcript of one of them from NCBI, translate it, confirm its
+identity by BLASTp, align it against its closest homologs with BLOSUM62, and
+finally cluster 101 related proteins by their pairwise alignment scores. The
+selected gene, \textbf{FIGF}, is confirmed as vascular endothelial growth factor D
+(VEGF-D) and is strongly downregulated in tumour tissue.
+\end{abstract}
+
+\section{Task 1 --- Data retrieval and differential expression}
+
+\paragraph{Dataset.} GEO accession \textbf{GSE109169}, platform GPL5175
+(Affymetrix Human Exon 1.0 ST Array), \textit{Homo sapiens}. The series contains
+50 samples: every one of 25 breast cancer patients contributed both a tumour
+sample and a sample of adjacent normal tissue, so the design is fully paired.
+Values are RMA-normalised $\log_2$ intensities over 19{,}076 probes.
+
+Samples were assigned to groups from the sample titles
+(\texttt{\{PatientID\}-Normal} / \texttt{\{PatientID\}-Tumor}); the
+\texttt{characteristics} field could not be used, because it reads
+``breast cancer'' for every sample including the normal ones. This gives
+25 cancer and 25 normal samples.
+
+\begin{table}[H]
+\centering
+\caption{Expression values across the whole matrix (19{,}076 probes $\times$ 50 samples).}
+\begin{tabular}{lrrrrr}
+\toprule
+Mean & Variance & Std.\ dev. & Min & Median & Max \\
+\midrule
+7.26 & 3.21 & 1.79 & 1.51 & 7.33 & 13.99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Differential expression.} We applied Welch's $t$-test
+(unequal variances) per probe between the cancer and normal groups and ranked by
+$p$-value. Probe identifiers were mapped to gene symbols through the platform
+annotation table. The twenty most significant probes are all \emph{downregulated}
+in tumour tissue.
+
+\begin{table}[H]
+\centering
+\caption{Five most significant probes. $t<0$ means lower expression in tumour tissue.}
+\begin{tabular}{llrr}
+\toprule
+Probe & Gene & $t$ statistic & $p$ value \\
+\midrule
+4004044 & DMD     & $-20.77$ & \num{1.4e-25} \\
+4000538 & FIGF    & $-18.86$ & \num{1.9e-23} \\
+2591421 & TFPI    & $-15.86$ & \num{2.5e-20} \\
+3745525 & TMEM220 & $-15.33$ & \num{4.5e-20} \\
+2701109 & IGSF10  & $-14.68$ & \num{2.3e-19} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+From these we selected two genes for the sequence part of the pipeline:
+
+\begin{itemize}
+  \item \textbf{FIGF} (VEGF-D), $p = \num{1.9e-23}$ --- a growth factor driving
+        angiogenesis and lymphangiogenesis.
+  \item \textbf{TFPI} (Tissue Factor Pathway Inhibitor), $p = \num{2.5e-20}$ ---
+        a coagulation-pathway inhibitor reported to suppress tumour invasion.
+\end{itemize}
+
+Both are well characterised, cancer-relevant, and encode proteins small enough to
+align comfortably.
+
+\paragraph{Note on fold change.} The submitted notebook computed the $\log_2$
+fold change as $\log_2(\bar{x}_\mathrm{cancer} / \bar{x}_\mathrm{normal})$. Because the
+array values are \emph{already} on a $\log_2$ scale, the correct statistic is the
+difference of the group means, $\bar{x}_\mathrm{cancer} - \bar{x}_\mathrm{normal}$. The
+original formula understates the effect size but preserves its sign, and the
+ranking shown above is by $p$-value and so is unaffected. The helper function has
+since been corrected; the magnitudes printed in the stored notebook output
+($-0.93$ for FIGF, $-0.45$ for TFPI) come from the old formula.
+
+\section{Task 2 --- Sequence extraction}
+
+For each selected gene we queried NCBI Nuccore for RefSeq mRNA records of
+\textit{Homo sapiens} and downloaded the top hit in FASTA format via Biotite's
+Entrez interface. Note that a RefSeq mRNA record is the full transcript, i.e.\
+the 5$'$ UTR, the coding sequence and the 3$'$ UTR; the coding part is isolated in
+Task 3.
+
+\begin{table}[H]
+\centering
+\caption{Retrieved transcripts.}
+\begin{tabular}{lrl}
+\toprule
+Gene & Length (bp) & First 30 bases \\
+\midrule
+FIGF & 2069 & \texttt{AAGACACATGCTTCTGCAAGCTTCCATGAA} \\
+TFPI & 1456 & \texttt{AGACAGCAGCGACTTTAGGCTGGATAATAG} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Task 3 --- Translation to protein}
+
+Translation uses Biotite's \texttt{NucleotideSequence.translate(complete=False)},
+which finds every start codon in the three forward reading frames and returns the
+resulting peptides. We keep the longest one, which recovers the true coding
+sequence without needing the CDS coordinates from the record annotation.
+
+\begin{table}[H]
+\centering
+\caption{Translated proteins (longest ORF).}
+\begin{tabular}{lrl}
+\toprule
+Gene & Length (aa) & First 30 residues \\
+\midrule
+FIGF & 354 & \texttt{MYREWVVVNVFMMLYVQLVQGSSNEHGPVK} \\
+TFPI & 251 & \texttt{MIYTMKKVHALWASVCLLLNLAPAPLNADS} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The FIGF product of 354 residues matches the UniProt length of human VEGF-D
+exactly, confirming that the correct reading frame was recovered. (The stored
+notebook output reports one residue more for each protein because the terminal
+stop-codon symbol was being counted; the helper now strips it.)
+
+\section{Task 4 --- Functional annotation by BLASTp}
+
+The remaining tasks follow a single gene, \textbf{FIGF}; the procedure for TFPI
+would be identical. We submitted the 354-residue FIGF protein to NCBI BLASTp
+against the \texttt{nr} database, requesting 100 hits (needed for Task 6) and
+reporting the top 10 here.
+
+\begin{table}[H]
+\centering
+\caption{Top five BLASTp hits for the FIGF query.}
+\begin{tabular}{llrrr}
+\toprule
+Accession & Organism & Identity (\%) & $E$ value & Bit score \\
+\midrule
+NP\_004460    & \textit{Homo sapiens}     & 100.0 & 0.0 & 729.9 \\
+XP\_004063894 & \textit{Gorilla gorilla}  &  99.7 & 0.0 & 729.6 \\
+XP\_003805765 & \textit{Pan paniscus}     &  99.4 & 0.0 & 728.0 \\
+BAD96880      & \textit{Homo sapiens}     &  99.7 & 0.0 & 727.2 \\
+XP\_024096500 & \textit{Pongo abelii}     &  99.2 & 0.0 & 725.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Inferred function.} The top hit, NP\_004460, is the human
+\textbf{vascular endothelial growth factor D (VEGF-D) preproprotein} at 100\%
+identity with an $E$ value of 0.0, so the query is unambiguously VEGF-D. VEGF-D is
+a secreted growth factor that promotes angiogenesis and lymphangiogenesis by
+binding VEGF receptors 2 and 3. All ten top hits are primate orthologs at more
+than 98\% identity, which indicates strong functional constraint on the protein.
+Its downregulation in the tumour samples suggests the tumours rely on alternative
+angiogenic signalling rather than on VEGF-D.
+
+\section{Task 5 --- Pairwise alignment and substitution matrices}
+
+We aligned the query against four of the top hits using the Needleman--Wunsch
+global algorithm (Biotite \texttt{align\_optimal}) with the BLOSUM62 substitution
+matrix and affine gap penalties (open $-10$, extend $-1$).
+
+\paragraph{Choice of algorithm and matrix.} Global alignment is appropriate here
+because we are comparing full-length orthologs of the same protein, where we
+expect similarity along the entire sequence rather than in isolated domains.
+BLOSUM62 is the standard general-purpose matrix for sequences at moderate
+evolutionary distance, which covers the primate orthologs returned by BLAST.
+
+\begin{table}[H]
+\centering
+\caption{Global alignment scores against the query (all hits 354 aa).}
+\begin{tabular}{lr}
+\toprule
+Hit & Score \\
+\midrule
+XP\_004063894 & 1952 \\
+XP\_003805765 & 1946 \\
+BAD96880      & 1942 \\
+XP\_024096500 & 1941 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/alignments.png}
+  \caption{Similarity-based visualisation of the four pairwise alignments. Darker
+  shading marks residues scoring highly against the query under BLOSUM62.}
+\end{figure}
+
+The scores are high and tightly clustered (1941--1952 out of a self-alignment
+score of roughly 2000), and no substantial gaps or insertions appear in any
+alignment. The sequences are therefore conserved across their whole length, not
+merely in a shared domain.
+
+\section{Task 6 --- Dimensionality reduction of alignment scores}
+
+We took the query plus the first 100 BLAST hits (101 proteins), computed all 5050
+pairwise global alignment scores, and treated each protein's row of scores as a
+feature vector describing its relationship to every other protein. Each column was
+standardised to zero mean and unit variance before projection.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/pca_clusters.png}
+  \caption{PCA of the pairwise alignment score matrix, coloured by $k$-means
+  cluster. The gold star marks the FIGF query.}
+\end{figure}
+
+\paragraph{PCA.} The first two components capture \textbf{72.5\%} of the total
+variance (PC1 50.6\%, PC2 21.8\%), so a 2D projection represents the score
+structure well.
+
+\paragraph{Clustering.} We selected the number of clusters by silhouette score
+over $k = 2 \ldots 10$. The best value was $k = 4$ with a silhouette of
+\textbf{0.677}, which indicates dense, well-separated groups. Cluster sizes are
+25, 37, 25 and 14 sequences.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/umap_clusters.png}
+  \caption{UMAP projection of the same score matrix, for comparison with PCA.}
+\end{figure}
+
+\paragraph{Interpretation.} The four clusters correspond to groups of orthologs at
+differing evolutionary distance from the query rather than to different protein
+families: every sequence in the set is a VEGF-D ortholog, and the separation
+reflects how far each lineage has diverged. The query falls inside the
+tightest, highest-scoring cluster together with the other great-ape sequences,
+which is what the near-identical BLAST identities in Task 4 would predict. UMAP
+reproduces the same grouping, confirming the structure is not an artefact of the
+linear projection.
+
+\section{Conclusions}
+
+The pipeline runs end to end from a raw expression series to a quantitative
+description of a protein family. From GSE109169 we identified a set of genes
+consistently downregulated in breast tumour tissue, selected FIGF, retrieved and
+translated its transcript, and confirmed by BLASTp that it encodes VEGF-D. Global
+alignment against its closest homologs showed conservation across the full length
+of the protein, and projecting the pairwise score matrix into two dimensions
+separated the 101 sequences into four well-defined ortholog groups, with the query
+placed among its closest primate relatives.
+
+The main limitation is that the differential expression step uses a per-probe
+$t$-test with no multiple-testing correction; with 19{,}076 probes a
+Benjamini--Hochberg adjustment would be the appropriate next step, although the
+$p$-values of the top hits ($<10^{-19}$) survive any reasonable correction. The
+paired design of the experiment is also not exploited --- a paired $t$-test over
+the 25 patients would be more powerful than the unpaired Welch test used here.
+
+\end{document}

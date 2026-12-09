@@ -1,0 +1,48 @@
+# --- Not mine to redistribute ---------------------------------------------
+# Lecture slides and task handouts are the lecturer's material.
+wyklady/
+assignment1/Assignment1.pdf
+assignment2/Assignment2.pdf
+assignment3/Assignment3.md
+
+# A clone of the lecturer's lab repository; it has its own .git.
+# Re-clone it from https://github.com/maciek-wisniewski/intro_to_bioinf_and_comp_gen_2026
+intro_to_bioinf_and_comp_gen_2026/
+
+# --- Working notes --------------------------------------------------------
+PLAN.md
+NOTES.md
+
+# --- Data -----------------------------------------------------------------
+# Downloaded or generated; see each assignment's README for how to get it back.
+data/
+geo_data/
+*.mcool
+*.hic
+*.npy
+*.npz
+*.bed.gz
+*.fa.gz
+*.jar
+
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+.python-version
+
+# --- LaTeX build artefacts ------------------------------------------------
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# --- OS -------------------------------------------------------------------
+desktop.ini
+.DS_Store
+Thumbs.db
