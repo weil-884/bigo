@@ -1,6 +1,6 @@
 # Assignment 1 — From GEO Data to Protein Function and Sequence Relationships
 
-[github.com/KacperPiotrowski3](https://github.com/KacperPiotrowski3), [github.com/weil-884](https://github.com/weil-884)
+[@KacperPiotrowski3](https://github.com/KacperPiotrowski3), [@weil-884](https://github.com/weil-884)
 
 A pipeline from a public expression experiment to a protein family: find
 differentially expressed genes in GEO series **GSE109169** (25 matched

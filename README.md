@@ -11,7 +11,7 @@ notebook with a written report.
 | **[Assignment 3](assignment3/)** | Hi-C analysis: TAD detection, CTCF motif enrichment, integration with ChIP-seq and ATAC-seq | [report.pdf](assignment3/report.pdf) |
 
 Assignment 1 is joint work with
-[github.com/KacperPiotrowski3](https://github.com/KacperPiotrowski3);
+[@KacperPiotrowski3](https://github.com/KacperPiotrowski3);
 Assignments 2 and 3 are mine.
 
 All three were submitted and graded. Assignments 1 and 3 carry post-submission

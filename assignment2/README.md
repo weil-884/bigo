@@ -1,6 +1,6 @@
 # Assignment 2 — CYP3A4 Inhibition Prediction
 
-[github.com/weil-884](https://github.com/weil-884)
+[@weil-884](https://github.com/weil-884)
 
 Binary classification of CYP3A4 inhibition from molecular structure, on the
 **CYP3A4_Veith** benchmark (12,328 molecules) from Therapeutics Data Commons.

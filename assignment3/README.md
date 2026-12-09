@@ -1,6 +1,6 @@
 # Assignment 3 — Hi-C Data Analysis and 1D Integration
 
-[github.com/weil-884](https://github.com/weil-884)
+[@weil-884](https://github.com/weil-884)
 
 3D genome analysis of **chr19** in **GM12878** (hg19), from Rao et al. 2014
 in-situ Hi-C at 25 kb resolution: contact heatmap, TAD detection by insulation
